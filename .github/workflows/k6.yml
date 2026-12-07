@@ -1,0 +1,89 @@
+name: k6 performance tests
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      tests:
+        description: 'Které testy spustit'
+        type: choice
+        options: [ 'smoke load spike', smoke, load, spike ]
+        default: 'smoke load spike'
+  schedule:
+    # Každé pondělí v 7:00 UTC: sleduje, jestli se výkon v čase nezhoršuje.
+    - cron: '0 7 * * 1'
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  k6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: grafana/setup-k6-action@v1
+        with:
+          k6-version: '2.4.0'
+
+      - name: Run k6 tests
+        env:
+          # V PR stačí smoke test, celá sada běží na main, podle plánu a ručně.
+          TESTS: ${{ inputs.tests || (github.event_name == 'pull_request' && 'smoke' || 'smoke load spike') }}
+          K6_WEB_DASHBOARD: 'true'
+        run: |
+          mkdir -p site
+          status=0
+          for t in $TESTS; do
+            echo "::group::k6 run tests/$t.js"
+            K6_WEB_DASHBOARD_EXPORT="site/$t.html" k6 run "tests/$t.js" --summary-export "site/$t-summary.json" || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Build report index
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>k6 performance reports</title>'
+            echo '<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:40px auto;padding:0 16px}li{margin:8px 0}</style></head><body>'
+            echo '<h1>k6 performance reports</h1>'
+            echo "<p>Run on $(date -u '+%Y-%m-%d %H:%M UTC') against <a href=\"https://quickpizza.grafana.com\">QuickPizza</a> &middot; <a href=\"https://github.com/${GITHUB_REPOSITORY}\">source</a></p><ul>"
+            for f in smoke load spike; do
+              [ -f "site/$f.html" ] && echo "<li><a href=\"$f.html\">$f test</a> (<a href=\"$f-summary.json\">summary JSON</a>)</li>"
+            done
+            echo '</ul></body></html>'
+          } > site/index.html
+
+      - name: Upload reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: k6-reports
+          path: site/
+          retention-days: 14
+
+      - name: Upload reports for GitHub Pages
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  publish-report:
+    needs: k6
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
