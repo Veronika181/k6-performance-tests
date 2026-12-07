@@ -75,4 +75,4 @@ tests/spike.js      # sudden burst
 
 ## Author
 
-Veronika Ondrušová · QA Automation Engineer · [LinkedIn](https://www.linkedin.com/in/veronika-obrtelov%C3%A1/) · [Portfolio](https://veronika181.github.io/)
+Veronika Ondrušová · QA Automation Engineer · [LinkedIn](https://www.linkedin.com/in/veronika-ondrusova/) · [Portfolio](https://veronika181.github.io/)
